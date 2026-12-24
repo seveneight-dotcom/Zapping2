@@ -1,0 +1,230 @@
+name: Crea APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Scrivi il progetto
+        run: |
+          mkdir -p app/src/main/java/it/lorenzo/zapping
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'it.lorenzo.zapping'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'it.lorenzo.zapping'
+                  minSdk 22
+                  targetSdk 34
+                  versionCode ${{ github.run_number }}
+                  versionName '1.1'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-feature android:name="android.software.leanback" android:required="false"/>
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+            <application android:label="Zapping TV">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:screenOrientation="landscape"
+                  android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                  <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/it/lorenzo/zapping/MainActivity.java <<'EOF'
+          package it.lorenzo.zapping;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.os.SystemClock;
+          import android.view.*;
+          import android.webkit.*;
+          import android.widget.*;
+
+          public class MainActivity extends Activity {
+              private final String[][] canali = {
+                  {"Rai 1", "https://www.raiplay.it/dirette/rai1"},
+                  {"Rai 2", "https://www.raiplay.it/dirette/rai2"},
+                  {"Rai 3", "https://www.raiplay.it/dirette/rai3"},
+                  {"Rai 4", "https://www.raiplay.it/dirette/rai4"},
+                  {"Rai 5", "https://www.raiplay.it/dirette/rai5"},
+                  {"Rai Movie", "https://www.raiplay.it/dirette/raimovie"},
+                  {"Rai Premium", "https://www.raiplay.it/dirette/raipremium"},
+                  {"Rai News 24", "https://www.raiplay.it/dirette/rainews24"},
+                  {"Rai Storia", "https://www.raiplay.it/dirette/raistoria"},
+                  {"Rai Scuola", "https://www.raiplay.it/dirette/raiscuola"},
+                  {"Rai Sport", "https://www.raiplay.it/dirette/raisport"},
+                  {"Rai Gulp", "https://www.raiplay.it/dirette/raigulp"},
+                  {"Rai Yoyo", "https://www.raiplay.it/dirette/raiyoyo"},
+                  {"Rete 4", "https://mediasetinfinity.mediaset.it/diretta/rete4_cR4"},
+                  {"Canale 5", "https://mediasetinfinity.mediaset.it/diretta/canale5_cC5"},
+                  {"Italia 1", "https://mediasetinfinity.mediaset.it/diretta/italia1_cI1"},
+                  {"20", "https://mediasetinfinity.mediaset.it/diretta/20_cLB"},
+                  {"Iris", "https://mediasetinfinity.mediaset.it/diretta/iris_cKI"},
+                  {"27 Twentyseven", "https://mediasetinfinity.mediaset.it/diretta/twentyseven_cTS"},
+                  {"La5", "https://mediasetinfinity.mediaset.it/diretta/la5_cKA"},
+                  {"Cine34", "https://mediasetinfinity.mediaset.it/diretta/cine34_cB6"},
+                  {"Focus", "https://mediasetinfinity.mediaset.it/diretta/focus_cFU"},
+                  {"Top Crime", "https://mediasetinfinity.mediaset.it/diretta/topcrime_cLT"},
+                  {"Italia 2", "https://mediasetinfinity.mediaset.it/diretta/italia2_cI2"},
+                  {"Mediaset Extra", "https://mediasetinfinity.mediaset.it/diretta/mediasetextra_cKQ"},
+                  {"TGCOM24", "https://mediasetinfinity.mediaset.it/diretta/tgcom24_cKF"},
+                  {"Boing", "https://mediasetinfinity.mediaset.it/diretta/boing_cKB"},
+                  {"Cartoonito", "https://mediasetinfinity.mediaset.it/diretta/cartoonito_cLA"},
+                  {"La7", "https://www.la7.it/dirette-tv"},
+                  {"La7 Cinema", "https://www.la7.it/live-la7d"}
+              };
+              private int n = 0;
+              private boolean puntatore = false;
+              private float x = 400, y = 300;
+              private WebView web;
+              private View punto;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  FrameLayout root = new FrameLayout(this);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  s.setUseWideViewPort(true);
+                  s.setLoadWithOverviewMode(true);
+                  boolean telefono = getPackageManager().hasSystemFeature("android.hardware.touchscreen");
+                  if (!telefono) s.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
+                  web.setWebViewClient(new WebViewClient());
+                  web.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(PermissionRequest r) {
+                          for (String p : r.getResources()) {
+                              if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(p)) {
+                                  r.grant(new String[]{p});
+                                  return;
+                              }
+                          }
+                          r.deny();
+                      }
+                  });
+                  root.addView(web);
+                  punto = new View(this);
+                  punto.setBackgroundColor(0xFFFF3B30);
+                  punto.setVisibility(View.GONE);
+                  root.addView(punto, new FrameLayout.LayoutParams(20, 20));
+                  if (telefono) comandi(root);
+                  setContentView(root);
+                  apri(0);
+              }
+
+              private void apri(int i) {
+                  n = (i + canali.length) % canali.length;
+                  web.loadUrl(canali[n][1]);
+                  Toast.makeText(this, canali[n][0], Toast.LENGTH_SHORT).show();
+              }
+
+              private void comandi(FrameLayout root) {
+                  LinearLayout barra = new LinearLayout(this);
+                  String[] testi = {"\u23EE", "\u25BC", "\u25B2", "\u23ED"};
+                  for (int i = 0; i < testi.length; i++) {
+                      final int c = i;
+                      Button t = new Button(this);
+                      t.setText(testi[i]);
+                      t.setOnClickListener(v -> {
+                          if (c == 0) gruppo(-1);
+                          else if (c == 1) apri(n - 1);
+                          else if (c == 2) apri(n + 1);
+                          else gruppo(1);
+                      });
+                      barra.addView(t);
+                  }
+                  barra.setAlpha(0.7f);
+                  root.addView(barra, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+              }
+
+              private void gruppo(int passo) {
+                  int[] inizio = {0, 13, 28};
+                  int g = n >= 28 ? 2 : (n >= 13 ? 1 : 0);
+                  apri(inizio[(g + passo + 3) % 3]);
+              }
+
+              @Override
+              public boolean dispatchKeyEvent(KeyEvent e) {
+                  int k = e.getKeyCode();
+                  boolean giu = e.getAction() == KeyEvent.ACTION_DOWN;
+                  if (k == KeyEvent.KEYCODE_MENU) {
+                      if (giu) {
+                          puntatore = !puntatore;
+                          punto.setVisibility(puntatore ? View.VISIBLE : View.GONE);
+                          muovi(0, 0);
+                      }
+                      return true;
+                  }
+                  if (puntatore) {
+                      if (k == KeyEvent.KEYCODE_DPAD_UP) { if (giu) muovi(0, -30); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_DOWN) { if (giu) muovi(0, 30); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (giu) muovi(-30, 0); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (giu) muovi(30, 0); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_CENTER) { if (!giu) tocca(); return true; }
+                  } else {
+                      if (k == KeyEvent.KEYCODE_DPAD_UP) { if (giu && e.getRepeatCount() == 0) apri(n + 1); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_DOWN) { if (giu && e.getRepeatCount() == 0) apri(n - 1); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (giu && e.getRepeatCount() == 0) gruppo(1); return true; }
+                      if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (giu && e.getRepeatCount() == 0) gruppo(-1); return true; }
+                  }
+                  return super.dispatchKeyEvent(e);
+              }
+
+              private void muovi(int dx, int dy) {
+                  if (dy > 0 && y >= web.getHeight() - 30) web.scrollBy(0, 200);
+                  if (dy < 0 && y <= 30) web.scrollBy(0, -200);
+                  x = Math.max(0, Math.min(web.getWidth() - 20, x + dx));
+                  y = Math.max(0, Math.min(web.getHeight() - 20, y + dy));
+                  punto.setX(x);
+                  punto.setY(y);
+              }
+
+              private void tocca() {
+                  long t = SystemClock.uptimeMillis();
+                  MotionEvent a = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0);
+                  MotionEvent b = MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, x, y, 0);
+                  web.dispatchTouchEvent(a);
+                  web.dispatchTouchEvent(b);
+                  a.recycle();
+                  b.recycle();
+              }
+          }
+          EOF
+      - name: Compila
+        run: gradle :app:assembleDebug
+      - name: Pubblica APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk tv.apk
+          gh release create "v${{ github.run_number }}" tv.apk --repo "${{ github.repository }}" --title "Zapping TV ${{ github.run_number }}" --notes "Prototipo"
