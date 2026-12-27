@@ -33,7 +33,7 @@ jobs:
                   minSdk 22
                   targetSdk 34
                   versionCode ${{ github.run_number }}
-                  versionName '1.3'
+                  versionName '1.4'
               }
           }
           EOF
@@ -97,11 +97,13 @@ jobs:
                   {"Boing", "https://mediasetinfinity.mediaset.it/diretta/boing_cKB"},
                   {"Cartoonito", "https://mediasetinfinity.mediaset.it/diretta/cartoonito_cLA"},
                   {"La7", "https://www.la7.it/dirette-tv"},
-                  {"La7 Cinema", "https://www.la7.it/live-la7d"},
-                  {"Guida TV", "https://www.superguidatv.it/"}
+                  {"La7 Cinema", "https://www.la7.it/live-la7d"}
               };
               private int n = 0, prima = 0, scelto = 0;
               private ListView lista;
+              private ArrayAdapter<String> righe;
+              private volatile java.util.Map<String, java.util.List<String[]>> guida = new java.util.HashMap<>();
+              private long scaricata = 0;
               private boolean puntatore = false;
               private float x = 400, y = 300;
               private WebView web;
@@ -145,6 +147,7 @@ jobs:
                   n = getPreferences(MODE_PRIVATE).getInt("canale", 0);
                   if (n < 0 || n >= canali.length) n = 0;
                   prima = n;
+                  aggiornaGuida();
                   apri(n);
               }
 
@@ -154,7 +157,7 @@ jobs:
                   n = nuovo;
                   getPreferences(MODE_PRIVATE).edit().putInt("canale", n).apply();
                   web.loadUrl(canali[n][1]);
-                  Toast.makeText(this, canali[n][0], Toast.LENGTH_SHORT).show();
+                  Toast.makeText(this, testo(n), Toast.LENGTH_LONG).show();
               }
 
               private void comandi(FrameLayout root) {
@@ -179,7 +182,17 @@ jobs:
                   String[] nomi = new String[canali.length];
                   for (int i = 0; i < canali.length; i++) nomi[i] = canali[i][0];
                   lista = new ListView(this);
-                  lista.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_activated_1, nomi));
+                  righe = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_activated_1, nomi) {
+                      @Override
+                      public View getView(int i, View v, ViewGroup g) {
+                          TextView t = (TextView) super.getView(i, v, g);
+                          t.setTextColor(0xFFFFFFFF);
+                          t.setTextSize(15);
+                          t.setText(testo(i));
+                          return t;
+                      }
+                  };
+                  lista.setAdapter(righe);
                   lista.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
                   lista.setBackgroundColor(0xE6000000);
                   lista.setFocusable(false);
@@ -188,12 +201,89 @@ jobs:
                       lista.setVisibility(View.GONE);
                       if (i != n) apri(i);
                   });
-                  int largo = (int) (240 * getResources().getDisplayMetrics().density);
+                  int largo = (int) (360 * getResources().getDisplayMetrics().density);
                   root.addView(lista, new FrameLayout.LayoutParams(largo, -1, Gravity.START));
+              }
+
+              private static String chiave(String s) {
+                  return s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+              }
+
+              private String testo(int i) {
+                  String nome = canali[i][0];
+                  String k = chiave(nome);
+                  if (nome.equals("20")) k = "mediaset20";
+                  if (nome.startsWith("27")) k = "twentyseven";
+                  java.util.List<String[]> p = guida.get(k);
+                  StringBuilder r = new StringBuilder(nome);
+                  if (p == null) return r.toString();
+                  long ora = System.currentTimeMillis();
+                  java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ITALY);
+                  String inOnda = null, dopo = null;
+                  long prossimo = Long.MAX_VALUE;
+                  for (String[] x : p) {
+                      long da = Long.parseLong(x[0]), a = Long.parseLong(x[1]);
+                      if (da <= ora && ora < a) inOnda = x[2];
+                      else if (da > ora && da < prossimo) {
+                          prossimo = da;
+                          dopo = hm.format(new java.util.Date(da)) + " " + x[2];
+                      }
+                  }
+                  if (inOnda != null) r.append("\nOra: ").append(inOnda);
+                  if (dopo != null) r.append("\nDopo: ").append(dopo);
+                  return r.toString();
+              }
+
+              private void aggiornaGuida() {
+                  if (System.currentTimeMillis() - scaricata < 6 * 3600 * 1000L) return;
+                  scaricata = System.currentTimeMillis();
+                  new Thread(() -> {
+                      try {
+                          java.net.URLConnection c = new java.net.URL("https://tvit.leicaflorianrobert.dev/epg/list.xml").openConnection();
+                          c.setConnectTimeout(15000);
+                          c.setReadTimeout(30000);
+                          org.xmlpull.v1.XmlPullParser x = android.util.Xml.newPullParser();
+                          x.setInput(c.getInputStream(), null);
+                          java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyyMMddHHmmss Z", java.util.Locale.US);
+                          java.util.Map<String, String> ids = new java.util.HashMap<>();
+                          java.util.Map<String, java.util.List<String[]>> nuova = new java.util.HashMap<>();
+                          String id = null, da = null, a = null;
+                          int ev;
+                          while ((ev = x.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                              if (ev != org.xmlpull.v1.XmlPullParser.START_TAG) continue;
+                              String tag = x.getName();
+                              if (tag.equals("channel")) id = x.getAttributeValue(null, "id");
+                              else if (tag.equals("display-name")) ids.put(chiave(x.nextText()), id);
+                              else if (tag.equals("programme")) {
+                                  id = x.getAttributeValue(null, "channel");
+                                  da = x.getAttributeValue(null, "start");
+                                  a = x.getAttributeValue(null, "stop");
+                              } else if (tag.equals("title") && da != null && a != null) {
+                                  String titolo = x.nextText();
+                                  java.util.List<String[]> l = nuova.get(chiave(id));
+                                  if (l == null) nuova.put(chiave(id), l = new java.util.ArrayList<>());
+                                  l.add(new String[]{"" + f.parse(da).getTime(), "" + f.parse(a).getTime(), titolo});
+                                  da = null;
+                              }
+                          }
+                          for (java.util.Map.Entry<String, String> e : ids.entrySet()) {
+                              java.util.List<String[]> l = nuova.get(chiave(e.getValue()));
+                              if (l != null) nuova.put(e.getKey(), l);
+                          }
+                          runOnUiThread(() -> { guida = nuova; righe.notifyDataSetChanged(); });
+                      } catch (Exception errore) {
+                          runOnUiThread(() -> {
+                              scaricata = 0;
+                              Toast.makeText(this, "Guida TV non disponibile", Toast.LENGTH_SHORT).show();
+                          });
+                      }
+                  }).start();
               }
 
               private void mostra() {
                   lista.setVisibility(View.VISIBLE);
+                  aggiornaGuida();
+                  righe.notifyDataSetChanged();
                   seleziona(n);
               }
 
@@ -288,3 +378,5 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk tv.apk
           gh release create "v${{ github.run_number }}" tv.apk --repo "${{ github.repository }}" --title "Zapping TV ${{ github.run_number }}" --notes "Prototipo"
+concurrency:
+    
