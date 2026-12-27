@@ -378,5 +378,3 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk tv.apk
           gh release create "v${{ github.run_number }}" tv.apk --repo "${{ github.repository }}" --title "Zapping TV ${{ github.run_number }}" --notes "Prototipo"
-concurrency:
-    
